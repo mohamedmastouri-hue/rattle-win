@@ -1,0 +1,42 @@
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 14695981039346656037;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(1099511628211);
+    }
+    h
+}
+
+fn main() -> io::Result<ExitCode> {
+    let mut total_hash: u64 = 0;
+    let mut chunks: Vec<Vec<u8>> = Vec::new();
+    /* Trigger many allocations across 4 KiB, 64 KiB, and >1 MiB boundaries. */
+    let sizes: [usize; 12] = [17, 4096, 4097, 65536, 131072, 262144, 1024, 524288, 12345, 1048576, 333, 65535];
+    for (idx, &sz) in sizes.iter().enumerate() {
+        let mut v = Vec::with_capacity(sz);
+        let mut x: u32 = (idx as u32).wrapping_mul(2654435761).wrapping_add(1);
+        for _ in 0..sz {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            v.push((x & 0xff) as u8);
+        }
+        total_hash ^= fnv1a(&v).rotate_left((idx * 5) as u32);
+        chunks.push(v);
+    }
+    /* Drop half of them to exercise heap free/unmap/madvise paths. */
+    let mut kept = Vec::new();
+    for (i, c) in chunks.into_iter().enumerate() {
+        if i % 2 == 0 {
+            kept.push(c);
+        }
+    }
+    let remaining: usize = kept.iter().map(|c| c.len()).sum();
+    writeln!(io::stdout(), "hash={:016x} remaining={}", total_hash, remaining)?;
+    Ok(ExitCode::from((total_hash & 0x7f) as u8))
+}

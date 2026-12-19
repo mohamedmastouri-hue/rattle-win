@@ -1,0 +1,51 @@
+#![dialect(Rust)]
+
+use std::env;
+use std::fs;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn main() -> io::Result<ExitCode> {
+    let base = match env::args().nth(1) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            writeln!(io::stderr(), "missing dir argument")?;
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let dir = base.join("rattle_fs_sub");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir)?;
+
+    let f1 = dir.join("data.bin");
+    let f2 = dir.join("renamed.bin");
+    {
+        let mut f = fs::File::create(&f1)?;
+        f.write_all(b"alpha-beta-gamma")?;
+        f.seek(SeekFrom::Start(6))?;
+        f.write_all(b"BETA")?;
+        f.flush()?;
+    }
+
+    let meta = fs::metadata(&f1)?;
+    let mut content = Vec::new();
+    {
+        let mut f = fs::File::open(&f1)?;
+        f.read_to_end(&mut content)?;
+    }
+    fs::rename(&f1, &f2)?;
+    let missing_err = fs::File::open(&f1).is_err();
+    let renamed_bytes = fs::read(&f2)?;
+    fs::remove_file(&f2)?;
+    fs::remove_dir(&dir)?;
+
+    let text = String::from_utf8_lossy(&content);
+    let same = content == renamed_bytes;
+    writeln!(io::stdout(), "size={} text={} missing_err={} same={}", meta.len(), text, missing_err, same)?;
+    if meta.len() == 16 && text == "alpha-BETA-gamma" && missing_err && same {
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Ok(ExitCode::from(1))
+    }
+}

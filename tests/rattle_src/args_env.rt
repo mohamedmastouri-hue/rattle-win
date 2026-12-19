@@ -1,0 +1,19 @@
+#![dialect(Rust)]
+
+use std::env;
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+fn main() -> io::Result<ExitCode> {
+    let args: Vec<String> = env::args().collect();
+    let mut out = io::stdout();
+    writeln!(out, "argc={}", args.len())?;
+    for (i, a) in args.iter().enumerate() {
+        writeln!(out, "arg[{}]={}", i, a)?;
+    }
+    match env::var("RATTLE_TEST_VAR") {
+        Ok(v) => writeln!(out, "env={}", v)?,
+        Err(_) => writeln!(out, "env=<missing>")?,
+    }
+    Ok(ExitCode::SUCCESS)
+}

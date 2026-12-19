@@ -1,0 +1,17 @@
+#![dialect(Rust)]
+
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+fn main() -> io::Result<ExitCode> {
+    let mut data = Vec::new();
+    io::stdin().read_to_end(&mut data)?;
+    let mut hash: u64 = 14695981039346656037;
+    for &b in &data {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    io::stdout().write_all(&data)?;
+    writeln!(io::stderr(), "len={} fnv={:016x}", data.len(), hash)?;
+    Ok(ExitCode::SUCCESS)
+}

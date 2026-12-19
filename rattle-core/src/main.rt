@@ -1,0 +1,111 @@
+// Copyright 2026 rattle-win
+// SPDX-License-Identifier: Apache-2.0
+//
+// Formally verified ELF64 x86-64 static-PIE header & segment bounds checker
+// written in Rattle's `#![total]` dialect (proves termination and absence of
+// arithmetic overflow/UB, returning a verdict-covered ELF64 static-PIE binary).
+
+#![total]
+
+pub const ELF_CLASS_64: u8 = 2;
+pub const ELF_DATA_LSB: u8 = 1;
+pub const ELF_VERSION_CURRENT: u8 = 1;
+pub const ELF_TYPE_EXEC: u16 = 2;
+pub const ELF_TYPE_DYN: u16 = 3;
+pub const ELF_MACHINE_X86_64: u16 = 62;
+pub const ELF64_HDR_SIZE: u16 = 64;
+pub const ELF64_PHDR_SIZE: u16 = 56;
+pub const MAX_PHNUM: u16 = 1024;
+
+fn check_magic(b0: u8, b1: u8, b2: u8, b3: u8) -> bool
+    ensures { (result ≡ true) → (b0 ≡ 127) }
+{
+    (b0 == 0x7fu8) && (b1 == 0x45u8) && (b2 == 0x4cu8) && (b3 == 0x46u8)
+}
+
+fn check_elf64_header(
+    file_size: u64,
+    b0: u8,
+    b1: u8,
+    b2: u8,
+    b3: u8,
+    ei_class: u8,
+    ei_data: u8,
+    ei_version: u8,
+    e_type: u16,
+    e_machine: u16,
+    e_ehsize: u16,
+    e_phentsize: u16,
+    e_phnum: u16,
+    e_phoff: u64,
+) -> u8
+    ensures { result ≤ 7 }
+{
+    if file_size < 64u64 {
+        return 1u8;
+    }
+    if !check_magic(b0, b1, b2, b3) {
+        return 2u8;
+    }
+    if ei_class != ELF_CLASS_64 || ei_data != ELF_DATA_LSB || ei_version != ELF_VERSION_CURRENT {
+        return 3u8;
+    }
+    if (e_type != ELF_TYPE_EXEC && e_type != ELF_TYPE_DYN) || e_machine != ELF_MACHINE_X86_64 {
+        return 4u8;
+    }
+    if e_ehsize != ELF64_HDR_SIZE || e_phentsize != ELF64_PHDR_SIZE {
+        return 5u8;
+    }
+    if e_phnum == 0u16 || e_phnum > MAX_PHNUM {
+        return 6u8;
+    }
+    let ph_bytes: u64 = (e_phnum as u64) * 56u64;
+    if e_phoff > file_size || ph_bytes > file_size - e_phoff {
+        return 7u8;
+    }
+    0u8
+}
+
+fn check_segment(
+    file_size: u64,
+    p_offset: u64,
+    p_vaddr: u64,
+    p_filesz: u64,
+    p_memsz: u64,
+) -> bool {
+    if p_filesz > p_memsz {
+        return false;
+    }
+    if p_offset > file_size || p_filesz > file_size - p_offset {
+        return false;
+    }
+    let max_u64: u64 = !0u64;
+    if p_vaddr > max_u64 - p_memsz {
+        return false;
+    }
+    true
+}
+
+fn main() -> u8
+    ensures { result ≤ 1 }
+{
+    let ok = check_elf64_header(
+        202152u64, 0x7fu8, 0x45u8, 0x4cu8, 0x46u8,
+        2u8, 1u8, 1u8, 3u16, 62u16, 64u16, 56u16, 7u16, 64u64,
+    );
+    let bad_magic = check_elf64_header(
+        202152u64, 0x00u8, 0x45u8, 0x4cu8, 0x46u8,
+        2u8, 1u8, 1u8, 3u16, 62u16, 64u16, 56u16, 7u16, 64u64,
+    );
+    let bad_ovf = check_elf64_header(
+        200u64, 0x7fu8, 0x45u8, 0x4cu8, 0x46u8,
+        2u8, 1u8, 1u8, 3u16, 62u16, 64u16, 56u16, 10u16, 18446744073709551600u64,
+    );
+    let seg_ok = check_segment(4096u64, 4096u64, 0x1000u64, 0u64, 0x1000u64);
+    let seg_ovf = check_segment(4096u64, 0u64, 18446744073709551600u64, 16u64, 32u64);
+    if ok == 0u8 && bad_magic == 2u8 && bad_ovf == 7u8 && seg_ok && !seg_ovf {
+        0u8
+    } else {
+        1u8
+    }
+}

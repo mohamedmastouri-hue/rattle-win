@@ -1,0 +1,25 @@
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+use std::process::ExitCode;
+use std::thread;
+
+fn main() -> io::Result<ExitCode> {
+    let mut handles = Vec::new();
+    for t in 1u64..=4u64 {
+        handles.push(thread::spawn(move || {
+            let mut acc: u64 = 0;
+            for i in 1u64..=1000u64 {
+                acc = acc.wrapping_add(i.wrapping_mul(t));
+            }
+            acc
+        }));
+    }
+    let mut sum: u64 = 0;
+    for h in handles {
+        sum = sum.wrapping_add(h.join().unwrap());
+    }
+    writeln!(io::stdout(), "sum={}", sum)?;
+    // (1+2+3+4) * (1000*1001/2) = 10 * 500500 = 5005000
+    Ok(if sum == 5005000 { ExitCode::SUCCESS } else { ExitCode::from(1) })
+}
